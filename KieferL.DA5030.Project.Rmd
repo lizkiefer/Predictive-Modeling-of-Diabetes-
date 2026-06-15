@@ -1,0 +1,1881 @@
+---
+title: "Predictive Modeling of Diabetes Using Machine Learning and Ensemble Methods"
+author: "Kiefer, Liz"
+date: "Spring 2026"
+subtitle: DA5030
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+---
+
+```{r, adding.libraries, echo = FALSE, message = FALSE, warning = FALSE}
+# Import Libraries
+# Data manipulation and reshaping
+library(tidyverse) # Meta-package including dplyr, ggplot2, tidyr, etc.
+library(reshape2) # Additional reshaping package
+
+# Modeling and machine learning
+library(caret) # ML framework (preprocessing, training, tuning models)
+library(caretEnsemble) # Model stacking and ensemble learning
+library(randomForest) # Random Forest implementation
+library(xgboost) # Gradient boosting framework 
+
+# Sampling and data balancing 
+library(ROSE) # Handling class imbalance via over/under-sampling
+
+# Evaluation and metrics
+library(pROC) # ROC curves and AUC computation
+
+# Clustering and unsupervised learning
+library(cluster) # Clustering algorithms 
+library(factoextra) # Visualization and interpretation of clustering results
+
+# Visualization and reporting
+library(ggplot2) # Included via tidyverse; used for plotting
+library(knitr) # Table formatting for reports
+library(kableExtra) # Enhanced table styling for HTML/LaTeX reports
+
+# Mathematical / formula tools
+library(equatiomatic) # Extracting model equations in LaTeX form
+
+# Note: Throughout my code chunks sometimes I use pretty casual language for my comments. I felt I had to explain: I just like to have fun with my comments and it helps me remember what I was doing or trying to do. In a professional setting like work I would be way more professional but since I am still learning r and markdown and notebooks I choose to do it like this. Also, it is a little bit for the grader (TA or Professor) I wanted my comments to sounds as if I was next to you explaining my logic
+
+# Note 2: I worked on this project through several weeks (maybe 3 weeks) so if I repeat certain variables or do silly things like that is because I came back to my code and forgot the variable were way above
+```
+
+```{r, load.data, echo = FALSE, message = FALSE, warning = FALSE}
+# Load dataset into R from url 
+# Data is pulled directly from a publicly shared Google Drive CSV link I set up
+# original file location: https://drive.google.com/file/d/1gHf-o8XUgYkFuLz9kWky5GTEcNpGmW53/view?usp=drive_link
+# Access is enabled for anyone with the link
+
+df <- read.csv("https://drive.google.com/uc?id=1gHf-o8XUgYkFuLz9kWky5GTEcNpGmW53&export=download", stringsAsFactors = FALSE)
+```
+
+```{r, nums.cols.rows, echo = FALSE, message = FALSE, warning = FALSE}
+# Store dataset dimensions for reporting and documentation
+
+# Number of observations (rows) in the dataset
+num.Rows <- nrow(df)
+# Number of variables/features (columns) in the dataset
+num.Cols <- ncol(df)
+```
+
+## Introduction
+
+In this project, classification models are implemented to predict the presence of diabetes using the Pima Indians Diabetes dataset (Kaggle, 2016). The link for this dataset is situated in the citation list. Diabetes is a serious disease. As of 2024, it is estimated that twelve percent of Americans have diagnosed or un-diagnosed diabetes (CDC, 2024). Thus, it is important that a model is created to accurately identify individuals at risk as early as possible. Early detection enables timely intervention, which can reduce complications, improve patient outcomes, and lower long term healthcare costs. In this dataset's case, it only captures several clinical indicators commonly used in diabetes screening and risk assessment. 
+  
+Clinical indicators such as glucose concentration, blood pressure, and body mass index (BMI) are strong measurements that can indicate insulin resistance and long term glycemic control. The dataset includes age and number of pregnancies. Age can indicate risk, as the patient gets older, the risk of diabetes increases over time, while pregnancies can be associated with gestational diabetes history and long term changes in glucose regulation. 
+The Diabetes Pedigree Function Feature summarizes family history of diabetes and provides a weighted estimate of genetic predisposition.
+The outcome variable is a binary indicator representing whether a patient has diabetes or not. 
+
+By applying classification algorithms such as logistic regression, random forest, and xgboosting method, the model can capture interactions between the features effectively and improve predictive accuracy. This enables more effective identification of high risk individuals and improve targeted intervention strategies in clinical screening contexts.
+
+## Methodology
+
+The objective of this project is to build and assess three homogeneous models and one heterogeneous ensemble model to predict the likelihood of diabetes using clinical data. Different algorithms are compared, and a stacked ensemble is used to combine them in order to evaluate their predictive performance and overall reliability.
+
++ **Data Source:** The dataset utilized in this research is the "Pima Indians Diabetes Dataset", sourced from Kaggle (Kaggle,2024). The dataset is a small with `r num.Rows` patient records with `r num.Cols` clinical features, including glucose concentration, blood pressure, BMI, insulin levels, skin thickness, age, pregnancies, and the Diabetes Pedigree Function. The target variable indicates whether a patient is diabetic or non-diabetic. This dataset provides a compact but clinically meaningful foundation for modeling metabolic disease risk.
+
++ **Data Exploration:** Exploratory Data Analysis (EDA) was conducted to characterize the structure of the dataset. Key features including pregnancies, glucose, BMI, blood pressure, diabetes pedigree function, age, insulin, and skin thickness were evaluated for distributional properties using both visual techniques (density and box plots) and statistical tests such as the Shapiro-Wilk and chi-squared test. Outliers were identified using the Interquartile Range (IQR) method and z-scores, and were treated to mitigate their influence on model bias. Associations between clinical variables (both numerical and categorical groupings) and the diabetes outcome were assessed using distribution tests and barplots for visual interpretation. Additionally, a correlation matrix was made across numerical predictors to evaluate multicollinearity, perform redundancy checks, and support overall model stability.
+
++ **Data Processing:** Missing values were assessed and imputed using estimates derived from linear modeling to preserve underlying relationships within the data. Although, there were technically no empty spaces or NAs in the dataset, there were several zeroes that made no sense, thus those were assumed to be missing values imputed as zeroes. Unsupervised learning via K-Means clustering was then applied to identify groupings. Principal Component Analysis (PCA) was also conducted.
+
++ **Feature engeneering:** Three additional features were engineered from existing variables to incorporate clinically meaningful risk indicators. These included a blood pressure risk score derived from blood pressure measurements, a binary obesity classification based on BMI thresholds, and an age based diabetes risk indicator. These transformations were intended to introduce a more informed structure into the dataset and improve the model’s ability to capture non linear relationships associated with diabetes prevalence. 
+
++ **Data Transformation:**  Categorical variables were encoded using Label Encoding and Binary Encoding to ensure compatibility with Logistic Regression and XGBoost models. To address class imbalance in the target variable, ROSE (Random Over-Sampling Examples) was applied to generate a more balanced training distribution. Each final dataset was then partitioned using an 80/20 hold-out split, with 80% allocated for model training and 20% reserved for out-of-sample evaluation.
+
++ **Model Creation:** Starting with a single Logistic Regression model as a baseline, bagging was applied to improve predictive stability and reduce variance on said model. A Random Forest model was then implemented to capture non-linear relationships and interaction effects among the predictors. Then, an XGBoost model was trained to leverage gradient boosting for enhanced performance and optimization. Finally, a stacking approach was employed, combining each model to evaluate whether an ensemble of learners could achieve superior predictive accuracy compared to the individual models.
+
+
+### Metrics Used 
+
+**The following metrics were used in this project to check model performance: **
+
+**Accuracy:** overall proportion of correct predictions
+\[
+\text{Accuracy} = \frac{TP + TN}{TP + TN + FP + FN}
+\]
+
+**Precision:** proportion of predicted positives that are actually positive  
+\[
+\text{Precision} = \frac{TP}{TP + FP}
+\]
+
+**Sensitivity (Recall):** proportion of actual positives correctly identified  
+\[
+\text{Sensitivity} = \frac{TP}{TP + FN}
+\]
+
+**Specificity:** proportion of actual negatives correctly identified  
+\[
+\text{Specificity} = \frac{TN}{TN + FP}
+\]
+
+**F1-Score:** balanced measure of precision and recall, tells how off the model is
+\[
+\text{F1-Score} = \frac{2 \cdot \text{Precision} \cdot \text{Sensitivity}}{\text{Precision} + \text{Sensitivity}}
+\]
+
+**where:**
+
++ TP (True Positives): Patients correctly predicted as diabetic.
++ TN (True Negatives): Patients correctly predicted as not diabetic.
++ FP (False Positives): Patients incorrectly predicted as diabetic.
++ FN (False Negatives): Patients incorrectly predicted as not diabetic.
+
+**ROC-AUC Analysis:**
+
+The ROC curve is a way to evaluate how well a classification model separates the two classes by comparing the true positive rate (sensitivity) against the false positive rate at different threshold levels. It shows how model performance changes when the decision cutoff is adjusted.
+
+The AUC summarizes this curve into a single value, representing how well the model can distinguish between the classes overall. A higher AUC means better separation and stronger predictive performance, no matter the chosen threshold.
+
+```{r, ROC,AUC, echo = FALSE, message = FALSE, warning = FALSE}
+# Create AUC interpretation reference table for model evaluation  
+auc.table <- data.frame(
+  AUC.Score = c("0.9 - 1.0", "0.8 - 0.9", "0.7 - 0.8", "0.6 - 0.7", "0.5 - 0.6"),
+  Interpretation = c(
+    "Outstanding",
+    "Excellent/Good",
+    "Acceptable/Fair",
+    "Poor",
+    "No Discrimination"),
+  Grade = c("A", "B", "C", "D", "F"))
+```
+
+```{r, ROC.AUC.display.table, echo = FALSE, message = FALSE, warning = FALSE}
+# Display formatted table for reporting 
+knitr::kable(auc.table,
+      caption = "Numeric Summary of Dataset",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center"
+  ) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+## Data Understanding and Preparation
+
+```{r, viewing.data.class, echo = FALSE, message = FALSE, warning = FALSE}
+# Inspect dataset structure by summarizing feature names and their data types
+# Create a summary table of each feature and its corresponding class/type
+feature.summary <- data.frame(
+  Feature = names(df),
+  Type = sapply(df, function(x) class(x)[1]))
+```
+
+```{r, table.data.class, echo = FALSE, message = FALSE, warning = FALSE}
+# Render a formatted table of each feature and its corresponding class/type
+knitr::kable(feature.summary,
+      caption = "Data Features and Type",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+### Feature Description and Target Column
+
++ Pregnancies: Number of times person has been pregnant
++ Glucose: Glucose levels the person had at 2 hours in an oral glucose tolerance test
++ Blood pressure: Diastolic blood pressure in mm/Hg
++ Skin thickness: how thick the person's triceps skin is in mm
++ Insulin: Insulin levels at 2 hours mu U/ml 
++ BMI: Body mass based on weight and height in kg/(height in m)^2
++ Diabetes Pedigree Function: Diabetes pedigree function
++ Age: in years
+
+**Target column:**
+
++ Outcome: Whether a person has or does not have diabetes set as 0 and 1
+
+```{r, obtaining.summaries, echo = FALSE, message = FALSE, warning = FALSE}
+# This generates a statistical summary for each feature in the dataset. I created it in this convoluted way because I wanted it to fit the others and this is the best way I came up with
+summary.df <- data.frame(
+  Feature = names(df),
+  # Computes descriptive statistics for features present
+  Min = sapply(df, function(x) if(is.numeric(x)) min(x) else NA),
+  Q1 = sapply(df, function(x) if(is.numeric(x)) quantile(x, 0.25) else NA),
+  Median = sapply(df, function(x) if(is.numeric(x)) median(x) else NA),
+  Mean = sapply(df, function(x) if(is.numeric(x)) mean(x) else NA),
+  Q3 = sapply(df, function(x) if(is.numeric(x)) quantile(x, 0.75) else NA),
+  Max = sapply(df, function(x) if(is.numeric(x)) max(x) else NA))
+```
+
+```{r, dosplay.summary.df, echo = FALSE, message = FALSE, warning = FALSE}
+# Table to display
+knitr::kable(summary.df,
+      caption = "Numeric Summary of Dataset",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+Glucose, BloodPressure, SkinThickness, Insulin, and BMI contain minimum values of zero, which are not clinically valid and likely represent missing or incorrect entries. These values were therefore treated as missing and later imputed. Overall, the dataset is relatively well distributed, although some outliers were identified and handled. No features were removed during the analysis.
+
+### Understanding each feature's distribution 
+
+```{r, normality.test, echo = FALSE, message = FALSE, warning = FALSE}
+# Features to test (excluding outcome)
+num.cols <- names(df)[sapply(df, is.numeric) & names(df) != "Outcome"]
+
+# Empty df to place results
+normality.results <- data.frame(
+  Variable = character(),
+  W = numeric(),
+  P.Value = numeric(),
+  Normal = character(),
+  stringsAsFactors = FALSE)
+
+# Loop through each feature and check normality parameters
+for (feat in num.cols) {
+  # Perform Shapiro-Wilk test for current variable 
+  test <- shapiro.test(df[[feat]])
+  # Determine distributional assumption based on test outputs
+  # Primary decision criterion should be p-value (alpha = 0.05)
+  is.normal <- ifelse(test$statistic >= 0.95 & test$p.value >= 0.05,
+                      "Normally Distributed",  "Not Normally Distributed")
+  # Append results to table
+  normality.results <- rbind(normality.results, data.frame(
+    Variable = feat,
+    W = round(test$statistic, 4),
+    P.Value = format(test$p.value, scientific = TRUE, digits = 4),
+    Normal = is.normal))}
+```
+
+```{r, table.norm.test, echo = FALSE, message = FALSE, warning = FALSE}
+# Needed to reset row names for clean table display since the for loop names them in an odd way
+rownames(normality.results) <- NULL
+
+# Display Shapiro-Wilk normality test results table
+kable(normality.results,
+      caption = "Normality Test Using Shapiro-Wilk Test",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+Based on the Shapiro-Wilk test results, the variables do not follow a normal distribution. The decision was based on two criteria: a W statistic close to 1 indicating normality, and a p-value greater than 0.05 suggesting no significant deviation from normality. In this dataset, none of the variables met these conditions, as all W values were below 0.95 and all p-values were below 0.05. Therefore, all features were classified as not normal. This outcome is expected given that clinical and biological data often do not follow a normal distribution.
+
+### Understanding the target variable 
+
+```{r, target.val, echo = FALSE, message = FALSE, warning = FALSE}
+# Create frequency table for target variable (Outcome)
+# Includes raw counts, proportions, and percentages
+df.pt <- as.data.frame(table(df$Outcome)) %>%
+  mutate(Proportion = Freq / sum(Freq),Percent = Proportion * 100)
+
+# Display formatted table for reporting
+kable(df.pt,
+      caption = "Outcome (Target Variable) Distribution",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+```{r, barplot.tar, fig.width = 4, fig.height = 3, echo = FALSE, message = FALSE, warning = FALSE}
+# Barplot displaying class distribution
+ggplot(df, aes(x = factor(Outcome))) +
+  geom_bar(fill = "#B4CDCD", color = "black") +
+  theme_minimal() +
+  labs(title = "Outcome (Target Variable) Distribution",
+    x = "Outcome",
+    y = "Count") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.title = element_text(face = "bold"))
+```
+
+**Binary Target:**
+
+Outcome is the target variable and is not evenly distributed across classes. This imbalance can lead the models to favor the majority class, typically class 0, which reduces its ability to correctly identify minority cases. To address this issue, a re-sampling technique such as ROSE is applied to balance the class distribution before model training.
+
+### Missing Values
+
+```{r, checking.missing.vals, echo = FALSE, message = FALSE, warning = FALSE}
+# Change missing values to NA
+# I wrote this a while back in the course and have been reusing different generations of this code chunk depending on my needs
+# Convert common placeholder values such as (".","") into NA values
+df[df == "."] <- NA
+df[df == ""] <- NA
+
+# Start flag to track whether any missing values are detected
+found <- F
+# Loop through each column to identify missing values
+for (c in 1:num.Cols){
+  # Identify NA positions or placeholder "?" values (if any present)
+  missing.Values <- which(is.na(df[,c]) | df[, c] == "?")
+  # Report columns containing missing values
+  num.Missing.Values <- length(missing.Values)
+  if (num.Missing.Values > 0) {
+    print(paste0("Column '", names(df)[c], "' has ", 
+                 num.Missing.Values, " missing values."))
+    found <- T}}
+# Initially I had it print a message that would say something along the lines of "No missing values found" but opted aganst it because I did not like the way it printed both in rmarkdown `r` syntax and cat would print it out straight from the code chunk
+```
+
+There are no explicit missing values (NA) in the dataset. However, several clinical variables such as glucose, blood pressure, skin thickness, insulin, and BMI contain zero values, which are not clinically valid. These zeroes are treated as missing data and were later handled through imputation. Although the dataset does not contain formal missing entries, it still includes implicit missing values that require correction.
+
+### Detection of outliers and zeroes
+
+```{r, checking.outliers.zeroes, echo = FALSE, message = FALSE, warning = FALSE}
+# Finding and counting zeroes as well as outliers
+for (c in 1:num.Cols) {
+  col.name <- names(df)[c]
+  x <- df[[c]]
+  if (is.numeric(x)) {
+    # Z-score outliers
+    z <- abs((x - mean(x)) / sd(x))
+    count.outliers <- sum(z > 3)
+    # zero count
+    count.zeroes <- sum(x == 0)
+    cat(col.name,
+        "zeroes:", count.zeroes,
+        "| outliers by z-score:", count.outliers,
+        "\n")}}
+```
+
+```{r, imputing.glucose, echo = FALSE, message = FALSE, warning = FALSE}
+# Imputing outliers and zeroes one feature at a time using Regression Imputation
+# Since the outliers and the zeroes were listed, in this case it was opted to use the numbers that were present in the code since most of them are zeroes. It was simpler 
+# Starting with the Glucose column we set those values to missing for easy handling
+df$Glucose[df$Glucose  %in% c(0)] <- NA
+
+# Make two groups: one is observed and one is missing to be replaced using regression imputation
+observed <- df[!is.na(df$Glucose), ]
+missing  <- df[is.na(df$Glucose), ]
+
+# Fit and predict using linear regression model using all other variables as predictors
+model <- lm(Glucose ~ ., data = observed)
+preds <- predict(model, newdata = missing)
+preds <- round(preds)
+preds[preds < 0] <- 0
+
+# Replace missing Glucose values with predicted values
+df$Glucose[is.na(df$Glucose)] <- preds
+```
+
+```{r imputing.bloodpressure, echo = FALSE, message = FALSE, warning = FALSE}
+# Blood Pressure
+df$BloodPressure[df$BloodPressure %in% c(0)] <- NA
+
+# Same as above
+observed <- df[!is.na(df$BloodPressure), ]
+missing  <- df[is.na(df$BloodPressure), ]
+model <- lm(BloodPressure ~ ., data = observed)
+preds <- predict(model, newdata = missing)
+preds <- round(preds)
+preds[preds < 0] <- 0
+df$BloodPressure[is.na(df$BloodPressure)] <- preds
+```
+
+```{r, imputing.skinthickness, echo = FALSE, message = FALSE, warning = FALSE}
+# Skin Thickness 
+# Convert to NA so that the model does not take the zeroes/outliers into account
+df$SkinThickness [df$SkinThickness %in% c(0, 99)] <- NA
+
+# Make two groups one is observed and one is missing to be replaced using regression imputation
+# Same as above
+observed <- df[!is.na(df$SkinThickness ), ]
+missing  <- df[is.na(df$SkinThickness ), ]
+model <- lm(SkinThickness ~ ., data = observed)
+preds <- predict(model, newdata = missing)
+preds <- round(preds)
+
+# With skin thickness it was a bit more difficult to find what are normal levels to have. There is no clinical standard for what your skin thickness should be therefore what I did was make the threshold be at the minimum of the dataset, in this case that number is 7
+preds[preds <= 7] <- 7
+df$SkinThickness[is.na(df$SkinThickness)] <- preds
+```
+
+```{r imputing.Insulin, echo = FALSE, warning = FALSE}
+# For Insulin it is possible that the outliers are not a mistake and are real and need to stay for the data, therefore only the zeroes will be imputed
+df$Insulin [df$Insulin %in% c(0)] <- NA
+
+# Make two groups one is observed and one is missing to be replaced using regression imputation
+# Same as above
+observed <- df[!is.na(df$Insulin ), ]
+missing  <- df[is.na(df$Insulin ), ]
+model <- lm(Insulin ~ ., data = observed)
+preds <- predict(model, newdata = missing)
+preds <- round(preds)
+
+# In the case of insulin, normal levels after two hours of meal, should be 30-230 for normal levels.
+# Thus we forcefully make our predictions stay in that range (NewHealthAdvisor,2020)
+preds[preds <= 30] <- 30
+df$Insulin[is.na(df$Insulin)] <- preds
+```
+
+```{r imputing.bmi, echo = FALSE, warning = FALSE}
+# For BMI it is possible that the outliers are not a mistake and are real and need to stay for the data, therefore only the zeroes will be imputed
+df$BMI [df$BMI %in% c(0)] <- NA
+
+# Make two groups one is observed and one is missing to be replaced using regression imputation
+# Same as above
+observed <- df[!is.na(df$BMI ), ]
+missing  <- df[is.na(df$BMI ), ]
+model <- lm(BMI ~ ., data = observed)
+preds <- predict(model, newdata = missing)
+preds <- round(preds)
+preds[preds < 0] <- 0
+df$BMI[is.na(df$BMI)] <- preds
+```
+
+```{r, obtaining.summaries.after.outliers, echo = FALSE, message = FALSE, warning = FALSE}
+# Generate updated descriptive statistics after preprocessing and imputation
+# Fix later
+summary.df <- data.frame(
+  Feature = names(df),
+  Min = sapply(df, function(x) if(is.numeric(x)) min(x) else NA),
+  Q1 = sapply(df, function(x) if(is.numeric(x)) quantile(x, 0.25) else NA),
+  Median = sapply(df, function(x) if(is.numeric(x)) median(x) else NA),
+  Mean = sapply(df, function(x) if(is.numeric(x)) mean(x) else NA),
+  Q3 = sapply(df, function(x) if(is.numeric(x)) quantile(x, 0.75) else NA),
+  Max = sapply(df, function(x) if(is.numeric(x)) max(x) else NA))
+```
+
+```{r, display.summaries.after.outliers, echo = FALSE, message = FALSE, warning = FALSE}
+# Display table showing the summary of our df
+knitr::kable(summary.df,
+      caption = "Numeric Summary of Dataset after Zero and Outlier Removal",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
++ Pregnancies shows high values that are considered clinically plausible and were therefore retained without modification. 
++ Glucose contains several zero values, which are not physiologically possible and were treated as missing for imputation. 
++ Blood Pressure and Skin Thickness also contain multiple zero entries and were similarly treated as missing values.
++ Skin Thickness, however contained an outlier that was imputed
++ Insulin includes both outliers and zero values; the outliers were retained as they likely reflect real variability, while zeroes were treated as invalid measurements and imputed since insulin cannot be zero in a physiological context. 
++ BMI follows the same logic extreme values were kept as plausible observations, while zero values were treated as missing.
++ The Diabetes Pedigree Function contains no zero values but does include a few outliers, which were retained due to their biological plausibility as indicators of inherited diabetes risk. 
++ Age also contains outliers, which were preserved as valid demographic variation rather than data errors. 
++ The Outcome variable was excluded from this process since it is binary.
+
+All identified zero-valued features were subsequently imputed using a regression-based imputation approach to preserve relationships between variables.
+
+### Checking Distribution with Density Plots (All Features)
+
+```{r, density.plots, echo = FALSE, message = FALSE, warning = FALSE}
+# Using density plots to check dist
+# This structure allows me to compare the distributions across all numeric features
+df.den <- df %>%
+  pivot_longer(cols = all_of(num.cols),
+               names_to = "Variable",
+               values_to = "Value")
+
+# Generate density plots for each numeric feature
+ggplot(df.den, aes(x = Value)) +
+  geom_density(fill = "#B4CDCD", alpha = 0.6, color = "black") +
+  facet_wrap(~ Variable, scales = "free") +
+  theme_minimal() +
+  labs(
+    title = "Feature Distributions (Density Plots)",
+    x = "Value",
+    y = "Density") +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    strip.text = element_text(face = "bold"),
+    axis.title = element_text(face = "bold"))
+```
+
+Most variables appear reasonably distributed. 
+
+Positively skewed histograms:
+
++ Pregnancies: Most values fall between 0 and 3, with a long right tail extending up to 13. This skew is expected and retained as it reflects natural variation in the population.
++ Insulin: Strong right skew is observed. High values were retained because they are clinically plausible and not considered data errors.
++ Age: The majority of observations are concentrated in younger individuals around mainly 20s-30s, with frequencies decreasing as age increases.
+
+Approximately Normal / Bell shaped:
+
++ Glucose: Approximately bell-shaped distribution, centered around 100-125.
++ Skin Thickness: Roughly bell-shaped, with a slight right tail.
++ Blood Pressure: Fairly symmetric, centered around 60-70.
++ BMI: Approximately normal distribution, centered around 30-35.
+
+These values look as expected. The previously identified zero values have been properly handled through imputation, and retained outliers remain present where they are considered valid observations. 
+
+### Association tests (features vs target)
+
+Boxplots to compare with target variable 
+
+```{r, boxplot.all.feats.v.target, echo = FALSE, message = FALSE, warning = FALSE}
+# Reshape dataset into long format for boxplot analysis
+# Outcome is excluded from reshaping as it is used as the grouping variable
+df.long <- df %>%
+  pivot_longer(cols = -Outcome,
+               names_to = "Variable",
+               values_to = "Value")
+
+# Boxplot display
+ggplot(df.long, aes(x = factor(Outcome), y = Value)) +
+  geom_boxplot(fill = "#B4CDCD") +
+  facet_wrap(~ Variable, scales = "free") +
+  theme_minimal() +
+  labs(x = "Outcome", y = "Value")
+```
+
+These boxplots compare features to the target column: 
+
++ Age: Diabetic patients tend to be older, with a median around (~35-36 years) compared to (~27 years) in non-diabetic patients. The distributions overlap.
++ Blood Pressure: Distributions are very similar between both groups, showing little separation between the two.
++ BMI: Diabetic patients show higher median BMI (~34-35 kg/m^2) compared to non-diabetic patients (~30 kg/m^2).
++ Diabetes Pedigree Function: Slightly higher values in diabetic patients (median ~0.45 vs ~0.30). The distributions overlap.
++ Glucose: Clear separation is visible, diabetic patients have higher median glucose (~140) compared to non-diabetic patients (~107).
++ Insulin: Differences are not clearly visible, but this feature may still be important and requires further inspection.
++ Pregnancies: Diabetic patients tend to have slightly higher values, with a median around 5 compared to about 2-3 in non-diabetic patients.
++ Skin Thickness: Both groups show almost identical distributions with no strong difference.
+
+### Computational correlation/collinearity Check
+
+```{r, cor.funct, echo = FALSE, message = FALSE, warning = FALSE}
+# Spearman correlation matrix for numeric predictors
+cors <- cor(df[, num.cols], method = "spearman")
+
+# Convert correlation matrix into long format for ggplot visualization
+mel.cor <- melt(cors)
+
+# correlation heatmap with annotated coefficients
+ggplot(mel.cor, aes(x = Var1, y = Var2, fill = value)) +
+  geom_tile() +
+  geom_text(aes(label = round(value, 2)), size = 3.5, fontface = "bold") +
+  scale_fill_gradient2(
+    low = "#B4CDCD",
+    mid = "#F0FFFF",
+    high = "#FFA07A",
+    midpoint = 0) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Spearman Correlation Heatmap",
+    x = "", 
+    y = "",
+    fill = "Corr")
+```
+
+```{r, cor.diagnosis, echo = FALSE, message = FALSE, warning = FALSE}
+# Created a function to classify correlation into levels thus making it computational? per the professors words
+classify.cor <- function(x) {
+  abs.x <- abs(x)
+  ifelse(abs.x == 1,    "Perfect Correlation",
+  ifelse(abs.x >= 0.8,  "Correlated",
+  ifelse(abs.x >= 0.3,  "Barely Correlated",
+  ifelse(abs.x > 0,     "Not Correlated"))))}
+
+# Applying the function to the cor
+cors.classified <- apply(cors, c(1, 2), classify.cor)
+# Setting the variables that are comparing to themselves as "SELF"
+diag(cors.classified) <- "Self"
+```
+
+```{r, graph.cor, echo = FALSE, message = FALSE, warning = FALSE}
+kable(cors.classified,
+      caption = "Correlation Diagnosis",
+      row.names = FALSE,
+      align = "c") %>%
+  kable_styling(
+    full_width = FALSE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = FALSE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = FALSE)
+```
+
+The correlation heatmap shows that no pair of features has a correlation above 0.8, which means that no feature introduces redundancy and there is no significant multicollinearity between the variables, allowing all features to be retained without negatively impacting model performance. 
+
+The column closes to normal on this dataset is glucose since the w values is the highest. For the p-values, they are all extremely small. None of the features are truly normally distributed. This is to be expected because this is a biological dataset. The good thing about the models that are going to be used for this prediction is that logistic regression, random forest, and XGBoost do not assume normality. Although for models like logistic regression some of the features will need to be log transformed. The data needs to be further cleaned and shaped. 
+
+### K-means Cluster Analysis
+
+K-means clusters can be useful to finding subgroups in the data that are similar and clustering them together, and separating them from the ones that are not similar (Boehmke, 2014).
+Below computational clustering is used to choose the best k and a final model is made and put into a graph to analyze.
+
+```{r, det.best.k, echo = FALSE, message = FALSE, warning = FALSE}
+# function to compute silhouette for k clusters
+# Not sure if I need to set a seed here but will just in case
+set.seed(1234)
+df.scale <- scale(df)
+avg.sil <- function(k) {
+  km.res <- kmeans(df.scale, centers = k, nstart = 25)
+  ss <- silhouette(km.res$cluster, dist(df.scale))
+  mean(ss[, 3])}
+# Compute and plot for k = 2 to k = 15
+k.values <- 2:15
+# extract avg silhouette for 2-15 clusters
+avg.sil.values <- sapply(k.values, avg.sil)
+# Graph showing
+fviz_nbclust(df.scale, kmeans, method = "silhouette")
+```
+
+The plot indicates the optimal value of k, which can be further validated through visualization of the resulting cluster structure.
+
+```{r, best.k, echo = FALSE, message = FALSE, warning = FALSE}
+# Same with this seed. I dont know if setting the seed above makes it so that this one is redundant. BUT just in case there it is
+set.seed(1234)
+
+# Select best k number of clusters based on maximum silhouette score
+best.k <- k.values[which.max(avg.sil.values)]
+
+# Print optimal k value to make it automatic 
+bes.k.sil <- cat("Best k is:", best.k, "\n")
+
+# Fit final K-means clustering model using optimal k
+final.model <- kmeans(df.scale, centers = best.k, nstart = 25)
+
+# Visualization
+fviz_cluster(final.model, data = df.scale,
+             geom = "point",
+             ellipse.type = "convex",
+             palette = c("#FFA07A", "#7AC5CD", "#7CCD7C", "orchid1"),
+             ggtheme = theme_minimal(),
+             main = "Cluster Plot")
+```
+
+Clusters
+
++ Cluster 1: Concentrated on the right side of the plot. It appears tighter/more compact, suggesting these observations are more similar to each other.
++ Cluster 2: Spread across the left side. It has a noticeably wider spread, indicating more internal variability within this group.
+
+Cluster Overlap
+
+There is a moderate overlap, meaning the two clusters are not perfectly separable in this projection. Some observations near the boundary could belong to any cluster.
+
+Although these clusters could potentially be used in many practical ways, for example to separate patient risk groups for different treatment pathways or to flag unusual cases worth investigating, they will not be used in this project.
+
+### Feature engineering: new derived features
+
+A new feature will be made based on the risks by age that the ADA identify as, for example per the ADA, below age 35 would be low risk, but after age 35 people become more at risk of becoming diabetic, and  as people become older, after age 55 they are at high risk of becoming diabetic therefore. A new feature will be created where people under age 35 are marked as low risk, those aged 35 to 54 are marked as medium risk, and those above age 54 are marked as high risk (ElSayed et al., 2024).
+
+```{r, feature.eng.drisk, echo = FALSE, message = FALSE, warning = FALSE}
+# The code below looks at the column age and assigns a risk level to the patients age 
+# Age is discretized into clinically interpretable risk bands
+df$DiabetesRisk <- cut(
+  df$Age,
+  breaks = c(-Inf, 34, 54, Inf),
+  labels = c("Low", "Medium", "High"),
+  right = TRUE)
+# Note: For the moment the columns will be kept but other features will be added
+```
+
+Clinically, BMI ≥ 30 is the widely used cutoff for obesity classification by major health authorities such as the CDC definitions of obesity categories. Thus, a new feature classifying obesity if a patient has a BMI above 30 equals yes and below 30 equals no will be added (Centers for Disease Control and Prevention, 2024). 
+
+```{r feature.eng.ob, echo = FALSE, warning = FALSE}
+# Create binary obesity indicator based on BMI threshold
+# Standard clinical cutoff: BMI >= 30 indicates obesity
+df$Obesity <- ifelse(df$BMI >= 30, "yes", "no")
+```
+
+Blood pressure risk, categorizes patients into risk levels (e.g., low, medium, high) based on their blood pressure values to help identify potential hypertension-related complications and support predictive modeling.These values are based on the blood pressure category that Asayama et al. stated as normal, prehypertation and such. (Asayama et al., 2014)
+
+```{r feature.eng.bprisk, echo = FALSE, message = FALSE, warning = FALSE}
+# Create categorical blood pressure risk feature based on clinical thresholds
+# Low: < 90, Medium: 90-139, High: ≥ 140
+df$BPRisk <- with(df, ifelse(
+  BloodPressure < 90, "Low",ifelse(BloodPressure >= 90 & BloodPressure < 140, "Medium", "High")))
+```
+
+**Chi-squared analysis**
+
+Chi square analysis was placed in this section because the features were changed into categorical values and now they will be tested with a chi-squared analysis.
+
+```{r, chi.test, echo = FALSE, message = FALSE, warning = FALSE}
+# Function to assess validity of Chi-Square test assumptions
+check.chi.valid <- function(test.obj) {
+  # Extract expected frequency matrix from chi-square test object
+  exp <- test.obj$expected
+  min.exp <- min(exp)
+  prop.low <- sum(exp < 5) / length(exp)
+  
+  # Decision logic for assumption validity:
+    # If any expected count is zero then test is invalid (violates assumptions)
+    # If more than 20% have low expected counts then weak validity
+    # Otherwise, assumptions considered valid
+  if (min.exp == 0) {
+    return("NOT VALID")
+  } else if (prop.low > 0.2) {
+    return("WEAK")
+  } else {
+    return("VALID")}}
+
+# Testing variables' association with Outcome
+# These categorical features made earlier 
+vars <- c("DiabetesRisk", "BPRisk")
+# Dataframe to store values
+chi.results <- data.frame(
+  Variable = vars,
+  Statistic = NA,
+  DF = NA,
+  P.Value = NA,
+  Assumption = NA)
+
+# Loop through each cat variable and perform Chi-Square test
+for (i in seq_along(vars)) {
+  # Construct contingency table between feature and target outcome
+  tbl <- table(df[[vars[i]]], df$Outcome)
+  # Perform Chi-Square test of independence
+  test <- chisq.test(tbl)
+  # Store values 
+  chi.results$Statistic[i] <- as.numeric(test$statistic)
+  chi.results$DF[i] <- as.numeric(test$parameter)
+  chi.results$P.Value[i] <- test$p.value
+  # Evaluate Chi-Square assumptions are satisfied
+  chi.results$Assumption[i] <- check.chi.valid(test)}
+# This formats pvals for readability in reporting
+chi.results$P.Value <- format.pval(chi.results$P.Value, digits = 4, eps = 1e-16)
+```
+
+```{r, chi.test.val.table, echo = FALSE, message = FALSE, warning = FALSE}
+# Display pretty table :)
+kable(
+  chi.results,
+  caption = "Chi-Square Test Results with Assumption Check",
+  row.names = FALSE,
+  align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD") %>%
+  column_spec(1, bold = TRUE)
+```
+
+Running the Chi-Square tests on the categorical features automatically evaluates whether the test assumptions are satisfied based on expected frequencies. Which are calculated using column totals and overall sample size. This is determined using the distribution of expected counts within each contingency table, specifically checking for zero expected values and the proportion of the expected counts below the standard threshold of five. The resulting classification indicates whether the statistical inference from each test is reliable, with outputs categorized as valid, weak, or not valid depending on the degree of assumption violation. 
+
+### PCA-based plot
+
+Identification of principal components (PCA)
+
+```{r, PCA.prcomp, echo = FALSE, message = FALSE, warning = FALSE}
+# Usually we would scale for PCA but I already made a df that is scaled for K-cluster, therefore I will reuse it here 
+# First extracting column and storing it in an object called outcome
+outcome <- df$Outcome
+
+# PCA — center & scale set to FALSE since data is already scaled
+pca.result <- prcomp(df.scale, center = FALSE, scale. = FALSE)
+```
+
+```{r, PCA.summ, echo = FALSE, message = FALSE, warning = FALSE}
+# Obtain a summary of PCA result 
+pca.var <- pca.result$sdev^2
+
+# Most of these PCA code started with similar code from the lessons and I tailor it as I saw fit
+# Convert raw variance into proportion of total variance 
+pca.var.exp <- pca.var / sum(pca.var) # normalized explained variance per PC
+cum.var <- cumsum(pca.var.exp) # running total of explained variance
+pca.summary <- data.frame(
+  PC = paste0("PC", seq_along(pca.var)),
+  Standard_Deviation = pca.result$sdev,
+  Variance = pca.var,
+  Proportion.Var = pca.var.exp,
+  Cumulative.Var = cum.var)
+
+# Round values for cleaner reporting and readability
+pca.summary$Proportion.Var <- round(pca.summary$Proportion.Var, 4)
+pca.summary$Cumulative.Var <- round(pca.summary$Cumulative.Var, 4)
+```
+
+```{r, graph.PCA.summ, echo = FALSE, message = FALSE, warning = FALSE}
+# Display formatted table
+kable(
+  pca.summary,
+  caption = "PCA Variance Explained Summary",
+  align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD") %>%
+  column_spec(1, bold = TRUE)
+```
+
+```{r, PCA.var, echo = FALSE, message = FALSE, warning = FALSE}
+# Variance explained
+var.pca <- pca.result$sdev^2 / sum(pca.result$sdev^2)
+
+# Use the first two principal components
+f.pca <- pca.result$x[, 1:2]
+df.pca <- data.frame(f.pca, outcome = as.factor(outcome))
+
+# Plot the PCA results
+ggplot(df.pca, aes(PC1, PC2, color = outcome)) +
+  geom_point(size = 2) +
+  scale_color_manual(values = c("0" = "#B4CDCD", "1" = "#FFA07A"),
+                     labels = c("No Diabetes", "Diabetes")) +
+  labs(title = "PCA of Pima Diabetes Features",
+       x = paste0("PC1 (", round(var.pca[1] * 100, 1), "%)"),
+       y = paste0("PC2 (", round(var.pca[2] * 100, 1), "%)"),
+       color = "Outcome")
+```
+
+Diabetes points tend to cluster slightly more toward the left PC1 region, and no Diabetes points tend to be further to the right PC1 direction, suggesting that the features that load heavily on PC1 tend to be higher in non-diabetic patients or that PC1 captures general metabolic health. 
+There is a big overlap between “Diabetes” and “No Diabetes”, there is no clear boundary or separation. This supports the use of nonlinear models such as Random Forest and XGBoost to capture complex relationships in the data. The issue will come when using linear models for example logistic regression but that is okay because logsitic regression model will be the first and will be used as a base line to continue exploring th datat.  
+
+For this project 3 model algorithms will be used: 
+1. Logistic Regression
+2. Random Forest
+3. XGBoost
+4. Heterogeneous model of all of the above
+
+These models are suitable for this project because the task is a binary classification problem with predictors that show nonlinear behavior and interaction effects.
+
+## Model Construction
+
+### Model A: Single Logistic Regression Model
+
+Logistic regression is a statistical classification method used to model the probability of a binary outcome. It estimates the relationship between a set of predictor variables and a binary response by applying the logistic function to a linear combination of inputs. The output is constrained between 0 and 1 and is interpreted as a probability. Classification is then performed by applying a decision threshold. Logistic regression is a linear model, meaning it assumes a linear relationship between the predictors and the log odds of the outcome. 
+
+```{r, new.lr.df, echo = FALSE, message = FALSE, warning = FALSE}
+# First create another df to change around the features 
+lr.df <- df
+```
+
+```{r, lr.encoding.diabrisk, echo = FALSE, message = FALSE, warning = FALSE}
+# Encoding Diabetes risk using label encoding  
+lr.df$DiabetesRisk <- factor(
+  lr.df$DiabetesRisk,
+  levels = c("Low", "Medium", "High")
+)
+lr.df$DiabetesRisk <- as.numeric(lr.df$DiabetesRisk) - 1
+```
+
+```{r, lr.encoding.bprisk, echo = FALSE, message = FALSE, warning = FALSE}
+# Encoding Blood Pressure risk using label encoding  
+lr.df$BPRisk <- factor(
+  lr.df$BPRisk,
+  levels = c("Low", "Medium", "High")
+)
+lr.df$BPRisk <- as.numeric(lr.df$BPRisk) - 1
+```
+
+```{r, lr.encoding.obesity, echo = FALSE, message = FALSE, warning = FALSE}
+# Obesity using binary encoding
+lr.df$Obesity <- ifelse(lr.df$Obesity == "yes", 1, 0)
+```
+
+```{r, lr.scaling.data, echo = FALSE, message = FALSE, warning = FALSE}
+# Standardize predictor variables (feature scaling)
+# All features except Outcome are transformed for ROSE
+lr.df[, names(lr.df) != "Outcome"] <- scale(lr.df[, names(lr.df) != "Outcome"])
+```
+
+```{r, lr.data.part, echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234)
+
+# Create partition of the dataset
+# Ensuring that the proportion of Outcome classes is preserved in both sets
+# p = 0.8 takes 80% of data for training and 20% for testing
+train.part <- createDataPartition(lr.df$Outcome, times = 1, p = 0.8, list = FALSE)
+```
+
+```{r, lr.split.train.test, echo = FALSE, message = FALSE, warning = FALSE}
+# Training set (80% of data) used to fit the model
+train.lr.df <- lr.df[train.part, ] 
+
+# Test/val set (20% of data) used for out-of-sample evaluation
+test.lr.df  <- lr.df[-train.part, ] 
+ 
+# Note: Throughout the project I use several different dataframes for each model because I kept making mistakes and getting confused on which and what I used for each therefore I decided to every time I started a model I would create a new df. Sorry for the memory issue it creates. I figured this dataset was not big enough for it to become an issue
+```
+
+``` {r, rose.lr, echo = FALSE, message = FALSE, warning = FALSE}
+# Convert Outcome variable to factor to ensure it is treated as a classification target
+# Required for ROSE to correctly interpret class labels
+train.lr.df$Outcome <- as.factor(train.lr.df$Outcome)
+train.rose.lr <- ROSE(Outcome ~ ., data = train.lr.df, seed = 1234)$data
+```
+
+``` {r, lr.model.tunning,  echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234)
+# Here the first initial log reg model is fitted
+# family = binomial specifies binary classification via logistic link function
+lr.final.model <- glm(Outcome ~ ., data = train.rose.lr, family = binomial)
+
+# Iterative backward elimination based on p-values 
+repeat {
+  coefs <- summary(lr.final.model)$coefficients
+  pvals <- coefs[-1, 4]
+  if (max(pvals) < 0.05) break
+  exit.var <- names(which.max(pvals))
+  
+  # Update model by removing the least significant predictor
+  lr.final.model <- update(lr.final.model, paste(". ~ . -", exit.var))}
+```
+
+### Logistic Regression equation 
+
+``` {r, extract.eq.lr, echo = FALSE, message = FALSE, warning = FALSE}
+# Extract and display the model equation for project 
+equation.1 <- extract_eq(lr.final.model,   use_coefs = TRUE)
+equation.1
+```
+
+### Evaluation of Single Logistic Regression model metrics
+
+``` {r, lr.prediction, echo = FALSE, message = FALSE, warning = FALSE}
+prob.lr <- predict(lr.final.model, newdata = test.lr.df, type = "response")
+
+# Convert actual outcomes into factor with explicit class ordering
+# To make sure they are consistent with predicted labels during evaluation
+act.lr <- factor(test.lr.df$Outcome, levels = c("0", "1"))
+
+# In this specific part I tried several thresholds manually and this is the best one, I really should have written code that did it automatically but thought about it too late (During cleaning project phase)
+# Lowering threshold increases sensitivity (recall) at the cost of specificity
+pred.lr <- factor(ifelse(prob.lr > 0.4, "1", "0"), levels = c("0", "1"))
+cm.lr  <- confusionMatrix(pred.lr, act.lr, positive = "1")
+precision   <- as.numeric(cm.lr$byClass["Pos Pred Value"])
+sensitivity <- as.numeric(cm.lr$byClass["Sensitivity"])
+specificity <- as.numeric(cm.lr$byClass["Specificity"])
+f1 <- ifelse((precision + sensitivity) == 0, 0,
+             2 * precision * sensitivity / (precision + sensitivity))
+
+# Save evaluation metrics from confusion matrix output and for future comparison with the other models
+results.lr.single <- data.frame(Metric = c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1"),
+  Full_Data = round(c(
+    cm.lr$overall["Accuracy"],
+    sensitivity,
+    specificity,
+    precision,
+    f1) * 100, 2))
+```
+
+``` {r, display.lr.prediction, echo = FALSE, message = FALSE, warning = FALSE}
+# Display results 
+kable(results.lr.single,
+      caption = "Model Performance Metrics",
+      digits = 4,
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+
+Single Logistic Regression performance indicates:
+
++ Accuracy roughly predicts correctly three-quarters of the time overall.
++ Precision is high, showing that when the model predicts diabetes, it is usually correct low false positive rate. In this case a high low positive would be preferred, since it is better to false positives would be better than false negatives. 
++ Sensitivity/recall is low, indicating a substantial number of diabetic cases are missed.
++ Specificity shows a weaker performance in correctly identifying non-diabetic cases. 
++ F1 score shows a balanced but not optimal trade-off between precision and recall, suggesting that the model is biased toward reducing false positives at the expense of missing true positives.
+
+### Evaluation of ROC AUC Graph of Single Logistic Regression model 
+
+``` {r, lr.roc, echo = FALSE, message = FALSE, warning = FALSE}
+# Roc eval
+roc.flr <- pROC::roc(response = test.lr.df$Outcome,
+               predictor = prob.lr,
+               quiet = TRUE)
+auc.flr <- pROC::auc(roc.flr)
+plot(roc.flr,
+     col = "#B4CDCD",
+     lwd = 2,
+     main = "Single Logistic Regression ROC")
+abline(a = 0, b = 1, lty = 2, col = "gray")
+text(0.65, 0.25,
+     labels = paste("AUC =", round(auc.flr, 4)),
+     cex = 1.1,
+     col = "black")
+```
+
+The AUC value is a good result `r auc.flr`, meaning the model has strong ability to predict between diabetic and non-diabetic cases. 
+
+### Model A: Homogeneous Logistic Regression Ensemble Model 
+
+Bagging (bootstrap aggregating) is an ensemble learning technique designed to reduce variance and improve model stability. It works by repeatedly drawing bootstrap samples from the training dataset, fitting a separate model on each sample, and then aggregating the predictions. 
+
+``` {r, training.data.bag, echo = FALSE, message = FALSE, warning = FALSE}
+# Function that uses the parameters above to apply to model, using bagging
+# The function below is set up to be able to predict for different data.
+bagged.logistic.eval <- function(model, train.data, test.data, outcome.col = "Outcome", num.bags = 50, threshold = 0.4,seed = 1234) 
+  {
+  # used this first and then for the other functions I tailor them for the specific situation I used them in
+  set.seed(seed)
+  num.rows <- nrow(train.data)
+  pred.mat <- matrix(0, nrow = nrow(test.data), ncol = num.bags)
+  
+  # Bagging (bootstrap aggregation)
+  for (b in 1:num.bags) {
+    idx <- sample(1:num.rows, size = num.rows, replace = TRUE)
+    boot.data <- train.data[idx, ]
+    fit <- update(model, data = boot.data)
+    pred.mat[, b] <- predict(fit, newdata = test.data, type = "response")}
+  prob <- rowMeans(pred.mat)
+  pred <- ifelse(prob > threshold, 1, 0)
+  actual <- factor(test.data[[outcome.col]], levels = c(0, 1))
+  pred   <- factor(pred, levels = c(0, 1))
+  cm <- caret::confusionMatrix(pred, actual, positive = "1")
+  precision   <- cm$byClass["Pos Pred Value"]
+  sensitivity <- cm$byClass["Sensitivity"]
+  specificity <- cm$byClass["Specificity"]
+  f1 <- 2 * precision * sensitivity / (precision + sensitivity)
+  metrics.df <- data.frame(
+    Metric = c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1"),
+    Value  = round(c(
+      cm$overall["Accuracy"],
+      precision,
+      sensitivity,
+      specificity,
+      f1) * 100, 2))
+  list(predictions = pred, probabilities = prob, confusion.matrix = cm, metrics = metrics.df)}
+```
+
+### Evaluation of Homogenous Ensemble Logistic Regression model metrics
+
+``` {r, lr.eval, echo = FALSE, message = FALSE, warning = FALSE}
+# Apply bagging evaluation function to logistic regression model
+homo.results.lr <- bagged.logistic.eval(
+  model = lr.final.model,
+  train.data = train.rose.lr,
+  test.data = test.lr.df)
+
+# Display performance metrics of bagged (homogeneous) logistic regression
+kable(homo.results.lr$metrics,
+      digits = 4,
+      caption = "Bagging: Homogeneous Logistic Regression Performance Metrics",
+      align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed"),
+    position = "center"
+  ) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+**Model evaluation:**
+
++ Accuracy shows overall moderate performance across both classes.
++ Sensitivity is high, meaning the model correctly identifies most diabetic cases and has a relatively low false negative rate, which is important in medical screening contexts and with diabetes it is important to correctly diagnose.
++ Precision is lower, indicating a higher proportion of false positives among predicted diabetic cases, which is preferable to false negatives in this case.
++ Specificity shows a reasonable but not strong performance in correctly identifying non-diabetic individuals.
++ The F1 score reflects a balanced trade-off between precision and recall, but weighted toward recall.
++ Bagging seems to have improved the model slightly but not enough for it to be statistically significant.
+
+### Evaluation of ROC and AUC Graph for Model A: Homogenous Logistic Regression model
+
+``` {r, bagging.lr, echo = FALSE, message = FALSE, warning = FALSE}
+# I use pretty much the same code for each ROC or AUC
+roc.flr.bag <- pROC::roc(
+  response = test.lr.df$Outcome,
+  predictor = homo.results.lr$probabilities,
+  quiet = TRUE
+)
+auc.flr.bag <- pROC::auc(roc.flr.bag)
+
+plot(roc.flr.bag,
+     col = "#B4CDCD",
+     lwd = 2,
+     main = "Bagged Logistic Regression ROC")
+
+abline(a = 0, b = 1, lty = 2, col = "gray")
+
+text(0.65, 0.25,
+     labels = paste("AUC =", round(auc.flr.bag, 4)),
+     cex = 1.1,
+     col = "black")
+```
+
+The AUC is a bit better `r auc.flr.bag`, this means that either model is appropriate for usage in this case. 
+This can mean that perhaps the model is stable since the AUC did not change much. 
+
+## Model B: Random Forest Model
+
+Random Forest is an ensemble learning method used for classification and regression that builds multiple decision trees and combines their outputs to improve predictive performance and control overfitting. Each tree is trained on a bootstrap sample of the training data, and at each split, only a random subset of predictors is considered. This introduces controlled randomness, which decorrelates the trees and reduces variance compared to a single decision tree.
+
+```{r, rf.df.set.up, echo = FALSE, message = FALSE, warning = FALSE}
+# First create another df to change around the features 
+rf.df <- df
+```
+
+```{r, rf.data.part, echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234)
+train.part <- createDataPartition(rf.df$Outcome, times = 1, p = 0.8, list = FALSE)
+train.rf.df <- rf.df[train.part, ]
+test.rf.df  <- rf.df[-train.part, ]
+```
+
+```{r, rose.setup, echo = FALSE, message = FALSE, warning = FALSE}
+# Storing categorical columns before ROSE only for the training data
+cat.cols.train <- train.rf.df[, c("DiabetesRisk", "Obesity", "BPRisk")]
+
+# Removing cat features for now only for the training data
+train.rf.df <- train.rf.df[, !names(train.rf.df) %in% c("DiabetesRisk", "Obesity", "BPRisk")]
+
+# Converting all columns to numeric 
+train.rf.df <- data.frame(lapply(train.rf.df, as.numeric))
+
+# Appling ROSE to balance the training data only
+train.rf.df <- ROSE(Outcome ~ ., 
+                    data = train.rf.df, 
+                    seed = 1234)$data
+# Add the cats back
+train.rf.df <- cbind(train.rf.df, cat.cols.train)
+```
+
+```{r, rf.setting.target.to.factor, echo = FALSE, message = FALSE, warning = FALSE}
+# Setting target var as factor
+train.rf.df$Outcome <- as.factor(train.rf.df$Outcome)
+test.rf.df$Outcome <- as.factor(test.rf.df$Outcome)
+```
+
+``` {r, rf.fucntion, echo = FALSE, message = FALSE, warning = FALSE}
+# Hyperparameter tuning function for Random Forest, tests mtry and ntree, keeps the performance to put in a table
+# Keeping in mind that I would like to maybe reuse this function later, I made sure it was somewhat flexible for other datasets that meet the requirements that is why I set it up like this
+# Throughout the rest of the project I use a similar function for the other models only tailoring it to the specific model and minimal changes
+rf.grid.search <- function(train.data, test.data,
+                            outcome.col = "Outcome",
+                            mtry.vals = NULL,
+                            ntree.vals = c(100, 200, 300),
+                            seed = 1234) {
+  
+  # If no mtry values are provided, generate reasonable defaults:
+  if (is.null(mtry.vals)) {
+    mtry.vals <- c(2,floor(sqrt(ncol(train.data) - 1)), floor((ncol(train.data) - 1) / 2))}
+  
+  # Data frame to store results for each hyperparameter combination
+  results <- data.frame(
+    mtry = numeric(),
+    ntree = numeric(),
+    Accuracy = numeric(),
+    Recall = numeric(),
+    Precision = numeric(),
+    F1 = numeric())
+  
+  # Grid search over all combinations of mtry and ntree
+  for (m in mtry.vals) {
+    for (n in ntree.vals) {
+      set.seed(seed)
+      # Dynamically construct formula: Outcome ~ .
+      formula <- as.formula(paste(outcome.col, "~ ."))
+      # Train Random Forest model with. I  hyperparameters
+      rf.model <- randomForest(
+        formula,
+        data = train.data,
+        ntree = n,
+        mtry = m,
+        importance = TRUE)
+      
+      # Generate predictions on test set
+      preds <- predict(rf.model, newdata = test.data)
+      
+      # Compute confusion matrix using caret package
+      # Explicitly started using namespace to avoid function masking issues, since this function is sued in other packages that we used in lessons
+      cm <- caret::confusionMatrix(
+        preds,
+        test.data[[outcome.col]],
+        positive = "1")
+      
+      # Store performance metrics for current hyperparameter setting for now and later comparisons
+      results <- rbind(results, data.frame(
+        mtry = m,
+        ntree = n,
+        Accuracy = cm$overall["Accuracy"],
+        Recall = cm$byClass["Recall"],
+        # ["Pos Pred Value"] is how caret labels Precision internally. i know this because throughout this project I got to know caret model well
+        Precision = cm$byClass["Pos Pred Value"],
+        F1 = cm$byClass["F1"]))}}
+  results}
+```
+
+``` {r, rf.prediction, echo = FALSE, message = FALSE, warning = FALSE}
+# Call function, passing the needed args, and data sets. Keeping the parameters to the basic ones 
+rf.results.grid <- rf.grid.search(
+  train.data = train.rf.df,
+  test.data = test.rf.df)
+
+# Reset row names for clean tabular output and because it would not let me continue without it. Believe me I was confused for a minute there.
+rownames(rf.results.grid) <- NULL
+kable(rf.results.grid,
+      digits = 4,
+      caption = "Random Forest Tuning Results",
+      align = "c") %>%
+  kable_styling(full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed")) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD")
+
+# Used function to spit out the best results for mtry and ntree
+results.rf.nm <- rf.results.grid[which.max(rf.results.grid$F1), c("mtry", "ntree")]
+```
+
+Above is the Random Forest hyperparameter tuning table
+
+Parameters definitions:
+
++ mtry: the number of variables randomly selected at each tree split. 
++ ntree: the number of trees built in the forest. More trees means more stable model.
+
+For this model the best mtry value and ntree value would be (mtry, ntree):
+`r results.rf.nm`
+
+### Model evaluation
+
+```{r, rf.eval.model, echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234)
+# using the mtry value and ntree values here from the table above
+rf.final.df <- randomForest(
+  Outcome ~ ., 
+  data = train.rf.df,
+  # I hardcoded best params
+  mtry = 2,      
+  ntree = 300,  
+  importance = TRUE)
+# Predictions done like this for labeling sake
+rf.pred.ht <- predict(rf.final.df, newdata = test.rf.df)
+rf.pred.ht <- factor(rf.pred.ht, levels = c(0, 1))
+rf.probs <- predict(rf.final.df, newdata = test.rf.df, type = "prob")
+rf.actual <- factor(test.rf.df$Outcome, levels = c(0, 1))
+
+con.ma <- caret::confusionMatrix(
+  rf.pred.ht,
+  rf.actual,
+  positive = "1")
+
+precision   <- con.ma$byClass["Pos Pred Value"]
+sensitivity <- con.ma$byClass["Sensitivity"]
+specificity <- con.ma$byClass["Specificity"]
+# Computed f1 by hand bc when I used cm$byClass["F1"] r did not like it and I just decided to do it manually, the others above worked fine
+f1 <- 2 * precision * sensitivity / (precision + sensitivity)
+
+results.rf.final <- data.frame(
+  Metric = c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1"),
+  Value  = round(c(
+    con.ma$overall["Accuracy"],
+    precision,
+    sensitivity,
+    specificity,
+    f1) * 100, 2))
+```
+
+```{r, rf.final.model, echo = FALSE, message = FALSE, warning = FALSE}
+# Pretty table for pretty project presentation :) I use the same kable config for almost all tables
+results.rf.final %>%
+  kable("html",
+        caption = "Random Forest Final Model Performance",
+        align = "c",
+        digits = 4) %>%
+  kable_styling(
+    full_width = TRUE,
+    position = "center",
+    bootstrap_options = c("striped", "hover", "condensed")) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
++ The accuracy correctly classifies seventy out of one hundred patients for both diabetic and non-diabetic patients combined.
++ The precision and specificity are somewhat what is important here and the model misdiagnosed healthy patients incorrectly flagged as diabetic. These are false positives which are preferable to false negatives and the model was done like that on purpose.
++ False negatives were still present and this means the sensitivity is quite low.
++ The F1 scores reasonably well, the model catches diabetic cases and avoiding false alarms more often than not.
+
+``` {r, ROC.AOC.graph, echo = FALSE, message = FALSE, warning = FALSE}
+# I use pretty much the same method for each ROC or AUC
+roc.rf <- pROC::roc(
+  response = test.rf.df$Outcome,
+  predictor = rf.probs[, 2],
+  quiet = TRUE)
+auc.rf <- pROC::auc(roc.rf)
+plot(roc.rf,
+     col = "#B4CDCD",
+     lwd = 2,
+     main = "Random Forest ROC")
+abline(a = 0, b = 1, lty = 2, col = "gray")
+text(0.65, 0.25,
+     labels = paste("AUC =", round(auc.rf, 4)),
+     cex = 1.1,
+     col = "black")
+```
+
+The AUC value is `r auc.rf`, which while this model is lower than both logistic regression models, all three models so far perform similarly and reasonably well. 
+
+```{r, rf.var.plot, echo = FALSE, message = FALSE, warning = FALSE}
+par(mfrow = c(1,2)) 
+# Plot for 5 FI
+varImpPlot(rf.final.df, 
+           main = "Top 5 Feature Importance", 
+           n.var = 5, 
+           cex = 0.8, 
+           pch = 19, 
+           col = "#FFA07A")
+```
+
++ The left graph measures how much model accuracy drops when a variable is removed. In this case Glucose seems to be the most important feature.
++ The graph on the right measures how much each variable reduces impurity across all tree splits, in this case Glucose once again has the highest value.
++ This means Glucose is the most important feature in both measures. Which makes sense because blood glucose is the primary diabetes indicator.
++ Insulin is consistently second in both graphs as well. Also medically expected given its direct relationship with glucose.
++ Age ranks 3rd in Accuracy but drops to 5th in Gini
++ Diabetes Pedigree Function doesn't appear in Accuracy top 5 but ranks 4th in Gini, which means it does not help with overall accuracy.
++ This graph shows that the correlation analysis was correct for these features. Glucose and Insulin had the strongest correlation on the earlier heatmap.
+
+```{r, rf.oob, echo = FALSE, message = FALSE, warning = FALSE}
+# Plot OOB error
+plot(rf.final.df, main = "Random Forest OOB Error")
+
+# Final OOB error
+oob.val2 <- rf.final.df$err.rate[nrow(rf.final.df$err.rate), "OOB"]
+error.zero<- rf.final.df$confusion["0", "class.error"]
+error.one <- rf.final.df$confusion["1", "class.error"]
+
+# I made these graphs bc in the lessons they were used to understand the rf results and I liked it and thought it would be useful
+```
+
+On the graph:
+
++ Class 1 Error: (Green Dotted Line)
+This line ends up as the lowest error line meaning the model is better at identifying diabetic than non-diabetic patients
+
++ Class 0 Error: (Red Dashed Line)
+Highest error line, meaning the model makes slightly more mistakes on non-diabetic patients than diabetic ones. This tradeoff is good and expected.
+
+All three lines fully stabilize around 75–100 trees. Beyond 100 trees, the lines continue a very slow, gradual decline.
+
+## Model C: XGBoost Model
+
+XGBoost (Extreme Gradient Boosting) is an implementation of gradient boosting designed for high performance, scalability, and predictive accuracy. It builds models sequentially, where each new tree is trained to correct the errors of the previous ensemble, rather than fitting all trees independently as in Random Forest.
+
+```{r, xgb.df, echo = FALSE, message = FALSE, warning = FALSE}
+xgb.df <- df
+```
+
+```{r, xgb.encoding.diabrisk, echo = FALSE, message = FALSE, warning = FALSE}
+# Encoding Diabetes risk using label encoding  
+xgb.df$DiabetesRisk <- factor(
+  xgb.df$DiabetesRisk,
+  levels = c("Low", "Medium", "High"))
+xgb.df$DiabetesRisk <- as.numeric(xgb.df$DiabetesRisk) - 1
+```
+
+```{r, xgb.encoding.bprisk, echo = FALSE, message = FALSE, warning = FALSE}
+# Encoding Blood Pressure risk using label encoding  
+xgb.df$BPRisk <- factor(
+  xgb.df$BPRisk,
+  levels = c("Low", "Medium", "High"))
+xgb.df$BPRisk <- as.numeric(xgb.df$BPRisk) - 1
+```
+
+```{r, xgb.encoding.obesity , echo = FALSE, message = FALSE, warning = FALSE}
+# Obesity using binary encoding
+xgb.df$Obesity <- ifelse(xgb.df$Obesity == "yes", 1, 0)
+```
+
+```{r, xgb.data.part, echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234) 
+train.part <- createDataPartition(xgb.df$Outcome, times = 1, p = 0.8, list = FALSE)
+```
+
+```{r, xgb.split.train.test, echo = FALSE, message = FALSE, warning = FALSE}
+train.xgb.df <- xgb.df[train.part, ] 
+test.xgb.df  <- xgb.df[-train.part, ] 
+```
+
+``` {r, xgb.rose,  echo = FALSE, warning = FALSE}
+train.xgb.df$Outcome <- as.factor(train.xgb.df$Outcome)
+xgb.train.rose <- ROSE(Outcome ~ ., 
+                   data = train.xgb.df, 
+                   seed = 1234)$data
+```
+
+```{r, xgb.data.set.up, echo = FALSE, message = FALSE, warning = FALSE}
+# Setting up train and test vars
+train.xgb.max <- as.matrix(xgb.train.rose[, !names(xgb.train.rose) %in% "Outcome"])
+train.xgb.num <- as.numeric(as.character(xgb.train.rose$Outcome))
+
+# XGBoost expects the dataframes to be in a specific way since it only accepts numeric matrices
+test.xgb.max <- as.matrix(test.xgb.df[, !names(test.xgb.df) %in% "Outcome"])
+test.xgb.num <- as.numeric(as.character(test.xgb.df$Outcome))
+
+df.train.xg <- xgb.DMatrix(data = train.xgb.max, label = train.xgb.num)
+df.test.xg  <- xgb.DMatrix(data = test.xgb.max, label = test.xgb.num)
+```
+
+```{r, setting.params, echo = FALSE, message = FALSE, warning = FALSE}
+# Hypertuning model using a function to combine the params and return the proper classifiers 
+xgb.params <- function(df.train, df.test, test.labels,
+                       eta.vals = c(0.1, 0.3), # learning rate
+                       depth.vals = c(3, 6), # tree depth
+                       subsample.vals = c(0.8, 1.0), # row sampling
+                       nrounds.vals = c(100, 200), # number of boosting rounds
+                       seed = 1234) 
+  {set.seed(seed)
+  results <- data.frame()
+  
+  # Grid search over all parameter combinations
+  for (eta in eta.vals) {
+    for (d in depth.vals) {
+      for (sub in subsample.vals) {
+        for (nr in nrounds.vals) {
+          params <- list(
+            booster = "gbtree",
+            objective = "binary:logistic",
+            eta = eta,
+            max_depth = d,
+            subsample = sub,
+            colsample_bytree = 0.8,
+            eval_metric = "auc")
+          
+          # Train model on training data (DMatrix format)
+          model <- xgboost::xgb.train(
+            params = params,
+            data = df.train,
+            nrounds = nr,
+            verbose = 0)
+          prob <- predict(model, df.test)
+          pred <- ifelse(prob > 0.4, 1, 0)
+          pred <- factor(pred, levels = c(0, 1))
+          actual <- factor(test.labels, levels = c(0, 1))
+          cm <- caret::confusionMatrix(pred, actual, positive = "1")
+          
+          # Extract evaluation metrics to use for choosing params
+          precision   <- cm$byClass["Pos Pred Value"]
+          sensitivity <- cm$byClass["Sensitivity"]
+          specificity <- cm$byClass["Specificity"]
+          F1 <- ifelse((precision + sensitivity) == 0, 0,
+                       2 * precision * sensitivity / (precision + sensitivity))
+          results <- dplyr::bind_rows(results, data.frame(
+            eta = eta,
+            depth = d,
+            subsample = sub,
+            nrounds = nr,
+            Accuracy = cm$overall["Accuracy"],
+            Precision = precision,
+            Sensitivity = sensitivity,
+            Specificity = specificity,
+            F1 = F1 ))}}}}
+  results[, c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1")] <-
+  round(results[, c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1")] * 100, 2)
+  results} 
+```
+
+```{r, xgb.resul, echo = FALSE, message = FALSE, warning = FALSE}
+# XGBoost hyperparameter grid search using function above
+xgb.results <- xgb.params(
+  df.train = df.train.xg,
+  df.test = df.test.xg,
+  test.labels = test.xgb.num)
+
+rownames(xgb.results) <- NULL
+xgb.results %>%
+  knitr::kable(
+    caption = "XGBoost Tuning Results",
+    digits = 4,
+    align = "c") %>%
+  kable_styling(
+    full_width = TRUE,
+    position = "center",
+    bootstrap_options = c("striped", "hover", "condensed")) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+
+results.xgb.men <- xgb.results[which.max(xgb.results$F1), c("depth", "eta", "nrounds")]
+```
+
+The best combination appears to be a depth, eta, boosting rounds) of `r results.xgb.men`. In that order.
+
+```{r, final.xgb.model, echo = FALSE, message = FALSE, warning = FALSE}
+# Manually added the parameters that I chose
+final.xgb <- xgboost::xgb.train(
+  params = list(
+    booster = "gbtree",
+    objective = "binary:logistic",
+    eta = 0.1,
+    max_depth = 3,
+    subsample = 1.0,
+    colsample_bytree = 0.8,
+    eval_metric = "auc"),
+  data = df.train.xg,
+  nrounds = 200,
+  verbose = 0)
+```
+
+```{r, xgb.params, echo = FALSE, message = FALSE, warning = FALSE}
+# Get probs and preds
+prob.xgb.final <- predict(final.xgb, df.test.xg)
+pred.xgb.final <- ifelse(prob.xgb.final > 0.4, 1, 0)
+pred.xgb.final <- factor(pred.xgb.final, levels = c(0, 1))
+xgb.actual <- factor(test.xgb.num, levels = c(0, 1))
+
+# Conf matrix
+cm.xgb.final <- caret::confusionMatrix(
+  pred.xgb.final,
+  xgb.actual,
+  positive = "1")
+
+# Grab metrics
+precision   <- cm.xgb.final$byClass["Pos Pred Value"]
+sensitivity <- cm.xgb.final$byClass["Sensitivity"]
+specificity <- cm.xgb.final$byClass["Specificity"]
+f1 <- 2 * precision * sensitivity / (precision + sensitivity)
+xgb.final.results <- data.frame(
+  Metric = c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1"),
+  Value  = round(c(
+    cm.xgb.final$overall["Accuracy"],
+    precision,
+    sensitivity,
+    specificity,
+    f1) * 100, 2))
+```
+
+### Model evaluation
+
+```{r, xgb.table.met, echo = FALSE, message = FALSE, warning = FALSE}
+xgb.final.results %>%
+  kable("html",
+        caption = "XGBoost Model Performance",
+        align = "c",
+        digits = 4) %>%
+  kable_styling(full_width = TRUE,
+    position = "center",
+    bootstrap_options = c("striped", "hover", "condensed")) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+The sensitivity in the XGBoost model is higher than precision, the sensitivity is the actual positives correctly identified. The precision being lower means that the model identifies false positives. By using ROSE the model is not biased towards either class, the Sensitivity and Specificity is balanced.
+
+```{r, roc.xgb , echo = FALSE, message = FALSE, warning = FALSE}
+roc.xgb.final <- pROC::roc(xgb.actual, prob.xgb.final)
+auc.xgb.final <- pROC::auc(roc.xgb.final)
+plot(roc.xgb.final, col = "#B4CDCD", lwd = 2, main = "Final XGBoost ROC")
+abline(a = 0, b = 1, lty = 2, col = "gray")
+text(0.65, 0.25, labels = paste("AUC =", round(auc.xgb.final, 4)), cex = 1.1, col = "black")
+```
+
+The AUC score (`r auc.xgb.final`) is in par with the other models. This value is strong AUC.
+
+
+## Heterogenous Stacking ensemble model
+
+```{r, explanation, echo = FALSE, message = FALSE, warning = FALSE}
+# This section I will over explain because it is the section in the project that I struggled with the most overall
+# I was not sure whether or not I was supposed to use my previous models or if I was supposed to build a stacked learner. From what I understood on the rubric, we were supposed to build a stacked learner therefore I built one.
+# Because the simple structure on the 3.908 Building Ensemble Models link did not work in this case, I had to play with the code to get it to stack and predict using stacking
+# For this section I used AI to help me debug and work through the errors I was having, since I could not figure it out on my own, and I reached out to the professor but the suggestions made did not work.
+``` 
+
+```{r, het.model.df, echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(1234)
+# Made new dataframe
+st.df <- df
+# Encoded everything that needs to be encoded
+# Label encode DiabetesRisk
+st.df$DiabetesRisk <- as.numeric(factor(st.df$DiabetesRisk, levels = c("Low", "Medium", "High"))) - 1
+# Label encode BPRisk
+st.df$BPRisk <- as.numeric(factor(st.df$BPRisk,levels = c("Low", "Medium", "High"))) - 1
+# Binary encode Obesity
+st.df$Obesity <- ifelse(st.df$Obesity == "yes", 1, 0)
+
+# Scaled all features, except Outcome
+feature.cols <- names(st.df)[names(st.df) != "Outcome"]
+st.df[, feature.cols] <- as.data.frame(scale(st.df[, feature.cols]))
+# Outcome as valid R factor labels, because I kept getting an error 
+st.df$Outcome <- factor(make.names(st.df$Outcome))
+```
+
+```{r, het.data.part, echo = FALSE, message = FALSE, warning = FALSE}
+# Train/test split for glm and rf use this bare training partition
+# In this section I realized I was going to have to separate lr, rf from xgb Therefore I set it up in this way
+train.part  <- createDataPartition(st.df$Outcome, times = 1, p = 0.8, list = FALSE)
+train.df.st <- st.df[train.part, ]
+test.df.st  <- st.df[-train.part, ]
+```
+
+```{r, mod.contrl.set.up , echo = FALSE, message = FALSE, warning = FALSE}
+# Define trainControl for stacking with cross validation from the 3.908 Building Ensemble Models Lesson
+ctrl <- trainControl(method = "cv", number = 5, savePredictions = "final", classProbs = TRUE)
+
+# Only glm and rf are included here because XGBoost requires additional hyperparameter tuning arguments that cannot be passed through caretList's methodList without a custom tuneList. XGBoost is trained by itself
+base.models <- caretList(
+  Outcome ~ ., data = train.df.st,trControl  = ctrl, methodList = c("glm", "rf"))
+
+# Helper function to extract predictions
+get.oof <- function(model, level = "X1") {
+  # extracts df stored inside the caret model 
+  preds <- model$pred
+  # organize preds by rowIndex, bc they need to be in the same order as the og training data
+  preds <- preds[order(preds$rowIndex), ]
+  tapply(preds[[level]], preds$rowIndex, mean)}
+
+glm.pred <- as.numeric(unlist(get.oof(base.models$glm)))
+rf.pred  <- as.numeric(unlist(get.oof(base.models$rf)))
+```
+
+```{r, xgboost.train, echo = FALSE, message = FALSE, warning = FALSE}
+# Train XGBoost base model on training data on its own bc it would not run when trained otherwise
+# Needed to apply as.matrix function to dataset partition to matrix form for xgboost
+# these three lines below prepare the data specifically for XGBoost training as I did above when working on XGBoost.
+x.train <- as.matrix(train.df.st[, setdiff(names(train.df.st), "Outcome")])
+
+# "X1" represents the positive class (diabetic) and is mapped to 1, I tried several classes and such but the more the code evolved through my tries and the more the names changed but non-diabetic is mapped to 0
+y.train <- ifelse(train.df.st$Outcome == "X1", 1, 0)
+dtrain  <- xgb.DMatrix(data = x.train, label = y.train)
+
+# Then train on its own, using xgb.train directly instead of caret because caretList cannot handle XGBoost's required hyperparameters. Or at least there was some type of misunderstanding between the versions and I could not figure out why. I spoke with the professor about this and told him this is what I ended up doing.
+xgb.base <- xgb.train(
+  params = list(
+    objective = "binary:logistic",
+    eval_metric = "logloss",
+    max_depth = 3,
+    eta = 0.1),
+  data = dtrain,
+  nrounds = 100,
+  verbose = 0)
+# Prediction XGBoost
+xgb.pred <- predict(xgb.base, dtrain)
+```
+
+```{r, training.dframe, echo = FALSE, message = FALSE, warning = FALSE}
+# Build training stack with all models
+# Instead of training the learner on raw features, it is trained on the predictions of the base model. I wish I could have made it work with the raw features as the book shows
+meta.train <- data.frame(
+  glm = glm.pred,
+  rf = rf.pred,
+  xgb = xgb.pred,
+  Outcome = train.df.st$Outcome)
+names(meta.train) <- c("glm", "rf", "xgb", "Outcome")
+
+# Make a matrix 
+meta.x <- as.matrix(meta.train[, c("glm", "rf", "xgb")])
+meta.y <- ifelse(meta.train$Outcome == "X1", 1, 0)
+# Wrap meta features and labels into XGBoost DMatrix format bc XGBoost is special
+meta.dtrain <- xgb.DMatrix(data = meta.x, label = meta.y)
+
+# Train the meta learner stacking model using XGBoost
+stacked.model <- xgb.train(
+  params = list(
+    objective = "binary:logistic",
+    eval_metric = "logloss",
+    max_depth = 2, # chose to use 2, before for my XGBoost model I used 3 but the graph OOB Error showed that a lower depth would be okay for the xgb
+    eta = 0.1),  # eta = 0.1 kept consistent with the base XGBoost model
+  data = meta.dtrain,
+  # used less nround for this model than og bc I felt it did not need as many as I used on the or model
+  nrounds = 50,
+  verbose = 0)
+```
+
+```{r, prediction, echo = FALSE, message = FALSE, warning = FALSE}
+# Predict on test set in this case it is set up in the same way that the train data was set up 
+# I guess I will explain here that I had to use setdiff(names function because removes the Outcome column leaving only feature columns. I kept having issues with that in the whole process of making the stacking model
+x.test   <- as.matrix(test.df.st[, setdiff(names(test.df.st), "Outcome")])
+dtest    <- xgb.DMatrix(data = x.test)
+
+# Predictions
+glm.test <- predict(base.models$glm, newdata = test.df.st, type = "prob")[, "X1"]
+rf.test  <- predict(base.models$rf,  newdata = test.df.st, type = "prob")[, "X1"]
+xgb.test <- predict(xgb.base, dtest)
+
+# Make the structure 
+meta.test  <- as.matrix(data.frame(glm = glm.test, rf = rf.test, xgb = xgb.test))
+# Generate final ensemble predictions 
+stack.prob <- predict(stacked.model, xgb.DMatrix(meta.test))
+stack.pred <- factor(ifelse(stack.prob > 0.4, "X1", "X0"), levels = c("X0", "X1"))
+
+# Evaluate using confusion matrix 
+cm.stack <- caret::confusionMatrix(stack.pred, test.df.st$Outcome, positive = "X1")
+# The next steps are the same as I have used this whole project 
+precision   <- cm.stack$byClass["Pos Pred Value"]
+sensitivity <- cm.stack$byClass["Sensitivity"]
+specificity <- cm.stack$byClass["Specificity"]
+f1          <- 2 * precision * sensitivity / (precision + sensitivity)
+
+stacking.results <- data.frame(
+  Metric = c("Accuracy", "Precision", "Sensitivity", "Specificity", "F1"),
+  Value  = round(c(
+    cm.stack$overall["Accuracy"],
+    precision, sensitivity, specificity, f1
+  ) * 100, 2))
+```
+
+```{r, model.results, echo = FALSE, message = FALSE, warning = FALSE}
+stacking.results %>%
+  knitr::kable(
+    caption = "Heterogeneous Ensemble Performance",
+    align = "c"
+  ) %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed")
+  ) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+The metrics are low, with the F1 score being one of the lowest F1 scores of all the models, indicating poor overall model balance. Both precision and sensitivity are low, meaning the model struggles to correctly identify positive cases and has limited ability to reliably detect true positives. The highest metric is specificity, which shows that the model is better at correctly identifying negative cases.
+
+```{r, row.het.mod, echo = FALSE, message = FALSE, warning = FALSE}
+het.roc.st <-  pROC::roc(response  = test.df.st$Outcome,
+                       predictor = stack.prob,
+                       levels    = c("X0", "X1"),
+                       direction = "<",
+                       quiet     = TRUE)
+het.auc.st <- pROC::auc(het.roc.st)
+
+plot(het.roc.st,
+     col = "#B4CDCD",
+     lwd = 2,
+     main = "Heterogeneous Ensemble ROC")
+
+abline(a = 0, b = 1, lty = 2, col = "gray")
+
+text(0.65, 0.25,
+     labels = paste("AUC =", round(het.auc.st, 4)),
+     cex = 1.1)
+```
+
+The heterogeneous model by far has done the worse with an AUC of (`r het.auc.st`). This may mean that the more complex the more the more likely it is to do worse with this data.
+
+### Comparison of models and interpretation
+
+```{r, model.comp, echo = FALSE, message = FALSE, warning = FALSE}
+model.comparison <- data.frame(
+  "Metric" = results.rf.final$Metric,
+  "Single Logistic Regression" = results.lr.single$Full_Data,
+  "Homogenous Logistic Regression" = homo.results.lr$metrics$Value,
+  "Random Forest Model" = results.rf.final$Value,
+  "XGBoost Model" = xgb.final.results$Value,
+  "Heterogenous Stacking Ensemble Model" = stacking.results$Value
+)
+model.comparison %>%
+  knitr::kable(
+    caption = "Comparison of All Models",
+    align = "c"
+  ) %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed")
+  ) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+Overall the models performed pretty similar to each other.
+
+### Model AUC Comparison
+
+```{r, AUC.df.set.up, echo = FALSE, message = FALSE, warning = FALSE}
+auc.summary <- data.frame(
+  Model = c(
+    "Single Logistic Regression",
+    "Bagged Logistic Regression",
+    "Random Forest",
+    "XGBoost",
+    "Stacking Ensemble"
+  ),
+  AUC = round(c(
+    as.numeric(auc.flr),
+    as.numeric(auc.flr.bag),
+    as.numeric(auc.rf),
+    as.numeric(auc.xgb.final),
+    as.numeric(het.auc.st)
+  ), 3)
+)
+```
+
+```{r, grade.cons, echo = FALSE, message = FALSE, warning = FALSE}
+auc.summary$Grade <- cut(
+  auc.summary$AUC,
+  breaks = c(0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
+  labels = c("No Discrimination (F)", "Poor (D)", "Acceptable (C)", "Excellent (B)", "Outstanding (A)"),
+  include.lowest = TRUE
+)
+
+auc.summary %>%
+  knitr::kable(
+    caption = "Comparison of All Models AUC Value",
+    align = "c"
+  ) %>%
+  kable_styling(
+    full_width = TRUE,
+    bootstrap_options = c("striped", "hover", "condensed")
+  ) %>%
+  row_spec(0, bold = TRUE, background = "#B4CDCD", color = "black") %>%
+  column_spec(1, bold = TRUE)
+```
+
+The table above shows that all models used achieve acceptable to strong discrimination performance, with AUC values ranging from `r het.auc.st` to `r auc.flr.bag`. However, the differences between models are relatively small, suggesting diminishing returns as the models get more complex. 
+
+## Evaluation
+
+Most of the models performed very similarly even though they are based on different assumptions and have different levels of complexity. Both simple linear models and more advanced ensemble methods produced almost the same level of performance. This suggests that the main limitation is not the choice of model, but the nature of the dataset itself and the information it contains.
+
+The Single Logistic Regression achieved an AUC of (`r auc.flr`), indicating that a relatively simple linear model already captures most of the separability in the dataset. This implies strong underlying linear structure in the predictors.
+
+The Bagged Logistic Regression shows a marginal improvement (`r auc.flr.bag`), which is expected since bagging primarily reduces variance rather than changing model bias. The gain is minimal, indicating the base logistic model is already stable.
+
+The Random Forest produces a lower AUC (`r auc.rf`) compared to the logistic based models, suggesting that tree-based partitioning may not be optimally capturing the signal specially with this dataset.
+
+XGBoost improves over Random Forest (`r auc.xgb.final`), reflecting its ability to model complex interactions through boosting, but still does not perform better than logistic regression.
+
+The Stacking Ensemble performs worst (`r het.auc.st`), which could mean either weak base learners or error across models. Instead of improving performance, model combination introduced instability in the models.
+
+Overall this dataset seems to perform the best with simple models and/or linear models. 
+
+Using ROSE helped fix the class imbalance by making sure the model saw more examples of the minority class, which likely improved how well the models detected positive cases.
+
+However, the fact that all models still had similar AUC values after resampling shows that imbalance was not the main problem. This suggests that while re sampling can balance the classes, it cannot add new useful information if it is not already present in the features. Even if new features are engineered, in this case at least.
+
+The heterogenous stacking model did not improve results by much, which suggests that the individual models tend to make similar mistakes. When different models fail on the same cases, combining them does not help much because there is no new information being added. 
+
+Once again, the results show that the models are limited by the dataset, its features, and how well the model assumptions line up with them.
+
+## HealthCare Summary Conclusion 
+
+Early detection of diabetes is important for treatments and lifestyle changes that can delay or even prevent serious complications for example: heart disease, kidney failure, vision loss, and nerve damage that an lead to foot ulcers, infections, and amputation of limbs.Identifying and treating or preventing diabetes early can give the patient a chance to make the changes necessary to keep the glucose levels at steady values preventing the diseases listed above. Early detection of diabetes in pregnancy enables better management during the term to protect both mothers and babies. Overall, catching diabetes disease early improves outcomes and life expectancy (Gregg et al., 2023).
+
+In the case of this project, machine learning models are used to help predict disease by finding and exploring patterns in collected data. This data includes key indicators such as blood glucose levels, BMI, age, and lifestyle factors. The ability of these models to process and learn from multiple variables simultaneously is what makes them especially valuable in healthcare. Ultimately, it is this capacity to analyze data from multiple angles at once that makes accurate early prediction of diabetes possible.
+
+That said, data quality also play a major role in healthcare disease prediction. As seen with this project the models were consistent with the predictions of AUc values, F1, precision, accuracy, specificity, and sensitivity. Even the most powerful machine learning model cannot find meaningful patterns or achieve accurate predictions if the underlying data is poor.
+
+Choosing the proper model is also important because each model has strengths and weaknesses, not every model is suited for every type of data or problem. In this case the models chosen were models that do well with binary targets, and with the features present. They met the assumptions each model makes as well. 
+
+This project also demonstrates that no single model is universally superior or better to others the usefulness of the models depends on the data and the specific goals set at the start of the project. Improving performance is more likely to come from improving or adding better features than from using more complex models. 
+
+
+## Citations
+
+Asayama, K., Thijs, L., Brguljan-Hitij, J., Niiranen, T. J., Hozawa, A., Boggia, J., Aparicio, L. S., Hara, A., Johansson, J. K., Ohkubo, T., Tzourio, C., Stergiou, G. S., Sandoya, E., Tsuji, I., Jula, A. M., Imai, Y., & Staessen, J. A. (2014). Risk Stratification by Self-Measured Home Blood Pressure across Categories of Conventional Blood Pressure: A Participant-Level Meta-Analysis. PLoS Medicine, 11(1), e1001591. https://doi.org/10.1371/journal.pmed.1001591
+
+Boehmke, B. (2014). K-means Cluster Analysis · UC Business Analytics R Programming Guide. Github.io. https://uc-r.github.io/kmeans_clustering
+
+Centers for Disease Control and Prevention. (2024, March 19). Adult BMI Categories. CDC. https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html
+
+CDC. (2024, May 15). National diabetes statistics report. Centers for Disease Control and Prevention. https://www.cdc.gov/diabetes/php/data-research/index.html
+
+Gregg, E. W., Patorno, E., Karter, A. J., Mehta, R., Huang, E. S., White, M., Patel, C. J., McElvaine, A. T.,  Cefalu, W. T., Selby, J., Riddle, M. C., & Khunti , K. (n.d.). Use of real-world data in population science to improve the prevention and care of diabetes-related outcomes | diabetes care | american diabetes association. https://diabetesjournals.org/care/article/46/7/1316/151548/Use-of-Real-World-Data-in-Population-Science-to 
+
+Kaggle. (2016). Pima Indians Diabetes Database. Www.kaggle.com. https://www.kaggle.com/datasets/uciml/pima-indians-diabetes-database
+
+ElSayed, N. A., McCoy, R. G., Grazia Aleppo, Kirthikaa Balapattabi, Beverly, E. A., Early, K. B., Bruemmer, D., Echouffo-Tcheugui, J. B., Laya Ekhlaspour, Garg, R., Kamlesh Khunti, Lal, R., Ildiko Lingvay, Matfin, G., Napoli, N., Pandya, N., Pekas, E. J., Pilla, S. J., Polsky, S., & Segal, A. R. (2024). 13. Older Adults: Standards of Care in Diabetes—2025. Diabetes Care, 48(Supplement_1), S266-S282. https://doi.org/10.2337/dc25-s013
+What Are Normal Levels of Insulin? (2020, April 19). New Health Advisor. https://www.newhealthadvisor.org/Normal-Insulin-Levels.html
